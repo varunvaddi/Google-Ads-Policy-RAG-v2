@@ -135,6 +135,8 @@ class RAGPipeline:
             "retrieval_scores": None,
             "decision": None,
             "raw_llm_response": None,
+            "llm_decision": None,
+            "rule_decision": None,
             "needs_more_retrieval": False,
             "escalate": False,
             "error": None,

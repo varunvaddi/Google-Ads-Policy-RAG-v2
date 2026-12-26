@@ -23,8 +23,10 @@ from pydantic import BaseModel, Field
 from src.generation.quotes import find_source
 from src.graph.pipeline import RAGPipeline
 
-TEST_ADS = Path("evaluation/test_ads.json")
-RESULTS = Path("evaluation/evaluation_results.json")
+TEST_ADS = Path(os.getenv("EVAL_SET", "evaluation/test_ads.json"))
+# only the main set writes the file the app displays
+RESULTS = Path("evaluation/evaluation_results.json" if TEST_ADS.name == "test_ads.json"
+               else f"evaluation/results_{TEST_ADS.stem}.json")
 LABELS = ["allowed", "restricted", "disallowed", "unclear"]
 # USD per million tokens for gemini-3.5-flash-lite; update if you change model
 PRICE_IN, PRICE_OUT = 0.30, 2.50
@@ -146,6 +148,8 @@ def evaluate(pipeline, judge, ads):
         rows.append({
             "id": ad["id"], "query": ad["query"],
             "expected": ad["expected_decision"], "actual": decision.decision,
+            "llm_decision": state.get("llm_decision"),
+            "rule_decision": state.get("rule_decision"),
             "confidence": round(decision.confidence, 4),
             "escalation": decision.escalation_required,
             "latency_ms": ms,
@@ -186,6 +190,9 @@ def main():
     print("\n  class         precision  recall   n")
     for label, m in results["decisions"]["per_class"].items():
         print(f"  {label:<12} {str(m['precision']):>10} {str(m['recall']):>7} {m['n']:>3}")
+    for name, key in (("model alone", "llm_decision"), ("with folder rule", "rule_decision")):
+        right = sum(r[key] == r["expected"] for r in rows)
+        print(f"  accuracy, {name:<18} {right}/{len(rows)}")
     print("\nWrong answers:")
     for r in rows:
         if r["actual"] != r["expected"]:

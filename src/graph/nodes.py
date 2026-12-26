@@ -421,6 +421,8 @@ def validator_node(state: RAGState) -> Dict[str, Any]:
 
     print(f"\n[Validator] incoming decision={decision.decision} | confidence={decision.confidence:.1%}")
 
+    llm_decision = decision.decision
+
     # ── 1. Policy path override ───────────────────────────────────────────
     # Find the first NON-JUNK chunk to use for override decision
     # Junk chunks = "Was this helpful?" UI remnants from scraping
@@ -461,6 +463,10 @@ def validator_node(state: RAGState) -> Dict[str, Any]:
         print(f"[Validator] Score {top_score:.4f} too low — skipping override, trusting LLM")
     else:
         print(f"[Validator] All chunks are junk — skipping override")
+
+    rule_decision = decision.decision
+    if os.getenv("VALIDATOR_OVERRIDE") != "1":
+        decision.decision = llm_decision
 
     # ── 2. Confidence recalculation ───────────────────────────────────────
     # Same formula as v1 calculate_confidence() — now in validator node
@@ -533,6 +539,8 @@ def validator_node(state: RAGState) -> Dict[str, Any]:
 
     return {
         "decision": decision,
+        "llm_decision": llm_decision,
+        "rule_decision": rule_decision,
         "escalate": escalate,
         "latency_ms": latency,
         "node_trace": trace,

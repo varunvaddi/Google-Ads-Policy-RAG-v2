@@ -182,7 +182,7 @@ class HybridSearch:
 
         # Rerank
         t6 = time.time()
-        final_results = self.rerank(query, merged_results[:10], top_k=top_k) # was 20
+        final_results = self.rerank(query, merged_results[:int(os.getenv('RERANK_CANDIDATES', '20'))], top_k=top_k)
         print(f"   ⏱ Reranking:        {(time.time() - t6)*1000:.1f}ms")
 
         print(f"   ⏱ TOTAL retrieval:  {(time.time() - overall_start)*1000:.1f}ms")

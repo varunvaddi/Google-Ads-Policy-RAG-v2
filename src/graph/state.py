@@ -68,6 +68,10 @@ class RAGState(TypedDict):
     # Raw string from Ollama before Pydantic parsing.
     # Kept for debugging — useful when LLM returns malformed JSON.
 
+    llm_decision: Optional[str]
+    rule_decision: Optional[str]
+    # The model's verdict, and what the folder-based override rule would have said.
+
     # ── Routing flags ──────────────────────────────────────────────────
     needs_more_retrieval: bool
     # Set by reranker node.
