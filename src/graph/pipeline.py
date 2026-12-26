@@ -141,6 +141,10 @@ class RAGPipeline:
             "node_trace": [],
         }
 
+    def run_state(self, query: str) -> RAGState:
+        """Like run(), but returns the full state (chunks, trace, error)."""
+        return self.graph.invoke(self._make_initial_state(query))
+
     def run(self, query: str) -> PolicyDecision:
         """
         Run the full pipeline for a single query.

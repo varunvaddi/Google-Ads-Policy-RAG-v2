@@ -13,6 +13,7 @@ We build this file step by step:
   Step 10 → validator_node + escalation_node
 """
 
+import os
 import time
 from typing import Any, Dict
 from src.graph.state import RAGState
@@ -286,22 +287,23 @@ _llm = None
 
 def _get_llm():
     """
-    Lazy singleton for ChatOllama.
-    Connects to Ollama server running locally on port 11434.
-    No API key, no rate limits, free forever.
+    Lazy singleton for the chat model.
+    LLM_PROVIDER=ollama (default): llama3.2 on localhost:11434
+    LLM_PROVIDER=gemini: hosted model, needs GOOGLE_API_KEY
     """
     global _llm
     if _llm is None:
-        from langchain_ollama import ChatOllama
         from src.generation.decision_schema import PolicyDecision
-        print("[LLMGenerator] Connecting to Ollama llama3.2...")
-        llm = ChatOllama(
-            model="llama3.2",
-            temperature=0.1,    # Low = consistent decisions
-            num_predict=1024,   # Max tokens in response
-        )
+        if os.getenv("LLM_PROVIDER", "ollama") == "gemini":
+            from langchain_google_genai import ChatGoogleGenerativeAI
+            model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+            llm = ChatGoogleGenerativeAI(model=model, max_retries=2, timeout=30)
+        else:
+            from langchain_ollama import ChatOllama
+            model = "llama3.2"
+            llm = ChatOllama(model=model, temperature=0.1, num_predict=1024)
+        print(f"[LLMGenerator] Using {model}")
         _llm = llm.with_structured_output(PolicyDecision)
-        print("[LLMGenerator] Connected!")
     return _llm
 
 
@@ -325,13 +327,11 @@ def llm_generator_node(state: RAGState) -> Dict[str, Any]:
     from langchain_core.messages import SystemMessage, HumanMessage
     from src.generation.prompts import format_policy_review_prompt
 
-    structured_llm = _get_llm()
-
     # Use reranked chunks if available, fall back to retrieved
     chunks = state.get("reranked_chunks") or state.get("retrieved_chunks", [])
     query = state["query"]
 
-    print(f"\n[LLMGenerator] Calling Ollama llama3.2...")
+    print(f"\n[LLMGenerator] Calling the model...")
     print(f"[LLMGenerator] query: '{query[:60]}'")
     print(f"[LLMGenerator] context: {len(chunks)} chunks")
 
@@ -346,8 +346,11 @@ def llm_generator_node(state: RAGState) -> Dict[str, Any]:
     try:
         # with_structured_output handles JSON parsing + Pydantic validation
         # Response is already a PolicyDecision object — no manual parsing needed
-        decision = structured_llm.invoke(messages)
+        decision = _get_llm().invoke(messages)
+        if decision is None:
+            raise ValueError("model returned no structured output")
         raw_response = "structured output — no raw text"
+        error = None
 
         print(f"[LLMGenerator] decision={decision.decision} | confidence={decision.confidence:.1%}")
 
@@ -364,6 +367,7 @@ def llm_generator_node(state: RAGState) -> Dict[str, Any]:
             escalation_required=True,
         )
         raw_response = str(e)
+        error = str(e)
 
     # ── Observability ─────────────────────────────────────────────────────
     latency = state.get("latency_ms") or {}
@@ -375,6 +379,7 @@ def llm_generator_node(state: RAGState) -> Dict[str, Any]:
     return {
         "decision": decision,
         "raw_llm_response": raw_response,
+        "error": error,
         "latency_ms": latency,
         "node_trace": trace,
     }
@@ -401,6 +406,11 @@ def validator_node(state: RAGState) -> Dict[str, Any]:
     from src.generation.decision_schema import PolicyDecision
 
     decision = state["decision"]
+
+    # A failed model call is not a verdict: leave it "unclear" and escalate
+    if state.get("error"):
+        return {"escalate": True}
+
     chunks = state.get("reranked_chunks") or state.get("retrieved_chunks", [])
     scores = state.get("retrieval_scores", [])
 

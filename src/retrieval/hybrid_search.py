@@ -2,6 +2,7 @@
 Hybrid Search V2 - Using Clean Data
 """
 
+import os
 import sys
 import time
 from pathlib import Path
@@ -33,7 +34,7 @@ class HybridSearch:
         self.semantic = PolicySearch()
         
         print("\n🎯 Loading reranker...")
-        self.reranker = CrossEncoder('BAAI/bge-reranker-large')
+        self.reranker = CrossEncoder(os.getenv('RERANKER_MODEL', 'BAAI/bge-reranker-large'))
         
         print("\n✅ Clean hybrid search ready!")
     

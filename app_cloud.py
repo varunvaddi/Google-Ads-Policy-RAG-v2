@@ -3,7 +3,7 @@ app_cloud.py — Streamlit Cloud deployment
 Same v2 UI as app2.py but uses Gemini instead of Ollama.
 Ollama can't run on Streamlit Cloud — Gemini works from anywhere.
 
-Local dev:   python app2.py        (Ollama — free, unlimited)
+Local dev:   streamlit run app.py  (Ollama — free, unlimited)
 Cloud demo:  streamlit run app_cloud.py  (Gemini — works on Streamlit Cloud)
 """
 
@@ -35,8 +35,16 @@ def ensure_embeddings():
 
 ensure_embeddings()
 
-# ── Gemini decision engine (from v1, works on cloud) ─────────────────────
-from src.generation.decision_engine import GeminiPolicyEngine
+# ── v2 LangGraph pipeline with a hosted model ────────────────────────────
+from dotenv import load_dotenv
+load_dotenv()
+try:
+    os.environ.setdefault("GOOGLE_API_KEY", st.secrets["GOOGLE_API_KEY"])
+except (KeyError, FileNotFoundError):
+    pass  # local run: the key comes from .env
+os.environ["LLM_PROVIDER"] = "gemini"
+
+from src.graph.pipeline import RAGPipeline
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Page config
@@ -134,13 +142,30 @@ st.markdown("""
 # ─────────────────────────────────────────────────────────────────────────────
 @st.cache_resource
 def load_engine():
-    return GeminiPolicyEngine()
+    return RAGPipeline()
+
+
+class ModelUnavailable(Exception):
+    def __init__(self, chunks):
+        super().__init__("model call failed")
+        self.chunks = chunks
+
+
+# Repeat questions (such as the example buttons) reuse the answer for a day.
+# Failed calls raise, so they are never cached.
+@st.cache_data(ttl=86400, max_entries=200, show_spinner=False)
+def review(ad_text):
+    state = load_engine().run_state(ad_text)
+    if state.get("error"):
+        raise ModelUnavailable(state.get("reranked_chunks") or [])
+    return state["decision"], state["node_trace"]
+
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Header
 # ─────────────────────────────────────────────────────────────────────────────
 st.markdown('<div class="main-header">🔍 Google Ads Policy RAG</div>', unsafe_allow_html=True)
-st.markdown('<div class="sub-header">v2 · Hybrid Retrieval · BGE-large + FAISS + BM25 · Gemini 2.5 Flash</div>', unsafe_allow_html=True)
+st.markdown('<div class="sub-header">v2 · Hybrid Retrieval · BGE-large + FAISS + BM25 · Gemini 3.5 Flash-Lite</div>', unsafe_allow_html=True)
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Sidebar
@@ -152,11 +177,11 @@ with st.sidebar:
     - 🧠 BGE-large-en-v1.5 (1024-dim)
     - 🗄️ FAISS + BM25 hybrid search
     - 🔄 RRF fusion + cross-encoder rerank
-    - 🤖 Gemini 2.5 Flash (cloud)
+    - 🤖 Gemini 3.5 Flash-Lite (cloud)
     - ✅ Pydantic v2 validation
     """)
     st.divider()
-    st.markdown("**Eval Metrics**")
+    st.markdown("**Eval Metrics (local Ollama run)**")
     st.metric("Decision Accuracy", "90%")
     st.metric("Recall@5",          "77.8%")
     st.metric("Avg Confidence",    "81.4%")
@@ -209,11 +234,18 @@ with tab1:
         if not ad_text.strip():
             st.warning("⚠️ Please enter ad text to review")
         else:
-            engine = load_engine()
-
             with st.spinner("Reviewing ad against Google Ads policies..."):
                 start = time.time()
-                decision = engine.review_ad(ad_text)
+                try:
+                    decision, trace_nodes = review(ad_text.strip())
+                except ModelUnavailable as err:
+                    st.warning("The written verdict is temporarily unavailable. "
+                               "These are the policy sections retrieved for your ad.")
+                    for chunk in err.chunks:
+                        with st.expander(" > ".join(chunk["metadata"]["hierarchy"])):
+                            st.write(chunk["content"])
+                            st.markdown(f"[Official policy]({chunk['metadata']['url']})")
+                    st.stop()
                 elapsed = time.time() - start
 
             st.markdown("---")
@@ -239,9 +271,7 @@ with tab1:
             c3.metric("Escalation",   "🚨 Yes" if decision.escalation_required else "No")
             c4.metric("Risk Factors", len(decision.risk_factors or []))
 
-            # Pipeline trace (v2 style display even with Gemini backend)
             st.markdown("### 🕸️ Retrieval Pipeline")
-            trace_nodes = ["query_analyzer", "hybrid_retriever", "cross_encoder_reranker", "gemini_generator", "validator"]
             trace_html = " → ".join(f'<span class="node-badge">{n}</span>' for n in trace_nodes)
             st.markdown(f'<div class="trace-box">{trace_html}</div>', unsafe_allow_html=True)
 
@@ -331,7 +361,7 @@ with tab3:
         - 316 clean policy chunks (25 junk chunks removed)
 
         **LLM (differs by environment):**
-        - ☁️ Cloud: Gemini 2.5 Flash (this demo)
+        - ☁️ Cloud: Gemini 3.5 Flash-Lite (this demo)
         - 💻 Local: Ollama llama3.2 + LangGraph state machine
 
         **Full v2 (local) adds:**
