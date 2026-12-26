@@ -23,20 +23,9 @@ streamlit run app_cloud.py   # or app.py
 Set `RERANKER_MODEL=BAAI/bge-reranker-base` for faster CPU reranking (default: `BAAI/bge-reranker-large`).
 
 ## Evaluation
-Gemini 3.5 Flash-Lite with `bge-reranker-base`, on a small hand-written test set.
-
-| Metric | Result |
-|---|---|
-| Decision accuracy (10 ads) | 10/10 |
-| Policy section match (9 ads) | 77.8% |
-| Recall@5 (9 ads) | 77.8% |
-| MRR | 0.722 |
-| Precision@5 | 51.1% |
-| Median latency (local CPU) | 4.5 s |
-
-The test ads were also used while developing the pipeline, so accuracy on unseen ads is likely to be lower.
+40 labelled ads in `evaluation/test_ads.json`, including ordinary ads with risky words and disguised violations.
+Results are shown in the app's System Metrics tab and saved to `evaluation/evaluation_results.json`.
 
 ```bash
-EVAL_PAUSE_S=12 LLM_PROVIDER=gemini RERANKER_MODEL=BAAI/bge-reranker-base \
-  python -m src.evaluation.evaluator --skip-ragas
+EVAL_PAUSE_S=12 RERANKER_MODEL=BAAI/bge-reranker-base python -m src.evaluation.evaluator
 ```

@@ -47,6 +47,7 @@ except (KeyError, FileNotFoundError):
 os.environ["LLM_PROVIDER"] = "gemini"
 
 from src.graph.pipeline import RAGPipeline
+from src.generation.quotes import find_source
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Page config
@@ -266,20 +267,6 @@ def review(ad_text, box):
     return state, False
 
 
-def normalize(text):
-    for a, b in (("\u2019", "'"), ("\u2018", "'"), ("\u201c", '"'), ("\u201d", '"')):
-        text = text.replace(a, b)
-    return " ".join(text.split()).lower()
-
-
-def find_source(quote, chunks):
-    """The retrieved chunk that contains the quote word for word, if any."""
-    wanted = normalize(quote).strip('" .')
-    if len(wanted) < 20:
-        return None
-    return next((c for c in chunks if wanted in normalize(c["content"])), None)
-
-
 def highlight(text, phrases, css):
     """HTML-escape text and wrap each phrase found in it in <mark>."""
     patterns = [r"\s+".join(map(re.escape, p.split()))
@@ -481,7 +468,9 @@ with tab3:
 
         ret = eval_results.get("retrieval", {})
         dec = eval_results.get("decisions", {})
-        rag = eval_results.get("ragas",     {})
+        ground = eval_results.get("grounding", {})
+        cost = eval_results.get("cost", {})
+        meta = eval_results.get("metadata", {})
 
         st.subheader("🔍 Retrieval")
         c1, c2, c3 = st.columns(3)
@@ -496,20 +485,29 @@ with tab3:
         c3.metric("Escalation Rate", f"{dec.get('escalation_rate', 0):.1%}")
         c4.metric("Latency P50",     f"{dec.get('latency_p50_ms', 0)/1000:.1f}s")
 
-        if rag and "faithfulness" in rag:
-            st.subheader("🧪 LLM-Judge Metrics")
-            c1, c2, c3, c4 = st.columns(4)
-            c1.metric("Faithfulness",      f"{rag.get('faithfulness', 0):.3f}")
-            c2.metric("Answer Relevancy",  f"{rag.get('answer_relevancy', 0):.3f}")
-            c3.metric("Context Recall",    f"{rag.get('context_recall', 0):.3f}")
-            c4.metric("Context Precision", f"{rag.get('context_precision', 0):.3f}")
+        def pct(value):
+            return "n/a" if value is None else f"{value:.1%}"
+
+        if dec.get("per_class"):
+            st.subheader("🚦 Safety and per-verdict quality")
+            c1, c2, c3 = st.columns(3)
+            c1.metric("False-allow rate", pct(dec.get("false_allow_rate")),
+                      help="Violating or restricted ads that were answered 'allowed'")
+            c2.metric("Quote accuracy", pct(ground.get("quote_accuracy")))
+            c3.metric("Faithfulness", pct(ground.get("faithfulness")),
+                      help="Judged by Gemini, the same model family that writes the answers")
+            st.table([{"Verdict": k, "Precision": pct(v["precision"]),
+                       "Recall": pct(v["recall"]), "Test ads": v["n"]}
+                      for k, v in dec["per_class"].items()])
+            st.caption(f"{meta.get('n_ads')} labelled ads · estimated "
+                       f"${cost.get('usd_per_1000_reviews', 0):.2f} per 1,000 reviews at list price")
 
         st.subheader("📊 Architecture")
         st.markdown("""
         **Retrieval Pipeline (same in cloud + local):**
         - BGE-large-en-v1.5 embeddings (1024-dim)
         - FAISS vector store + BM25 keyword search
-        - RRF fusion + BGE-reranker-large cross-encoder
+        - RRF fusion + BGE-reranker cross-encoder
         - 341 policy chunks
 
         **LLM (differs by environment):**

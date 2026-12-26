@@ -458,7 +458,7 @@ with tab3:
         comparison = {
             "Metric":                ["Decision Accuracy", "Avg Confidence", "Escalation Rate", "Recall@5"],
             "v1 (Gemini)":           ["80%",               "29%",            "100%",             "77.8%"],
-            "v2 (Ollama+LangGraph)": [
+            "v2 (LangGraph)": [
                 f"{dec.get('decision_accuracy', 0):.0%}",
                 f"{dec.get('avg_confidence', 0):.0%}",
                 f"{dec.get('escalation_rate', 0):.0%}",
