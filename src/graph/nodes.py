@@ -499,6 +499,13 @@ def validator_node(state: RAGState) -> Dict[str, Any]:
         + multi_source  * 0.15
         + llm_conf      * 0.35
     )
+
+    # An ordinary ad is expected to match no policy, so weak retrieval is not
+    # doubt about "allowed". Ads with risk keywords still get the full formula.
+    if (decision.decision == "allowed" and state.get("query_type") == "simple"
+            and top_score < OVERRIDE_SCORE_THRESHOLD):
+        final_confidence = llm_conf
+
     final_confidence = round(max(0.0, min(1.0, final_confidence)), 4)
 
     print(f"[Validator] confidence: {decision.confidence:.1%} → {final_confidence:.1%}")

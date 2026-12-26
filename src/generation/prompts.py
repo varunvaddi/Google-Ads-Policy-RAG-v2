@@ -8,15 +8,20 @@ CRITICAL RULES:
 1. Base ALL decisions on provided policy context only
 2. Always cite exact policy language
 3. Use clear decisions: allowed/restricted/disallowed/unclear
-4. If unclear, set decision="unclear" and escalation_required=true
-5. Extract specific violating phrases
+4. The policies list what is banned or restricted, not what is permitted. An ordinary
+   product or service ad that none of the retrieved policies applies to is "allowed"
+   (leave policy_quote and citation_url empty)
+5. Use "unclear" only when the ad could fall under a policy but you cannot tell, and
+   then set escalation_required=true
+6. Extract specific violating phrases
 
 CONFIDENCE CALIBRATION:
 - 0.80-0.95: Clear policy match with exact violation/compliance identified
 - 0.65-0.80: Strong policy match with good evidence
 - 0.45-0.65: Moderate match, some ambiguity in application
 - 0.30-0.45: Weak policy coverage or significant ambiguity
-- Below 0.30: Insufficient policy information (use "unclear" decision)
+- Below 0.30: The ad may be covered but the information is insufficient (use "unclear")
+- For an ordinary ad that no policy applies to, rate how sure you are that it is "allowed"
 
 Set confidence based on:
 - Quality of policy match (how directly it addresses the ad)
