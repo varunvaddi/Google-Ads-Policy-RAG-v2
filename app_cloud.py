@@ -13,6 +13,8 @@ import os
 from pathlib import Path
 import time
 import json
+import html
+import re
 
 sys.path.insert(0, str(Path(__file__).parent))
 
@@ -123,6 +125,39 @@ st.markdown("""
         background-color: #e8e0d4 !important; border-left: 4px solid #8a7a6a;
         padding: 1rem; border-radius: 6px; color: #3a3028 !important;
     }
+    .pipe { display: grid; grid-template-columns: repeat(6, 1fr); gap: .5rem; margin: .5rem 0 1rem; }
+    @media (max-width: 900px) { .pipe { grid-template-columns: repeat(2, 1fr); } }
+    .step {
+        background: #fffaf2; border: 1px solid #dcc3a0;
+        border-radius: 12px; padding: .7rem .8rem; transition: all .3s;
+    }
+    .step.running { border-color: #e0a100; box-shadow: 0 0 0 3px #f6d66b66; }
+    .step.pending, .step.skipped { opacity: .55; }
+    .step b { display: block; font-size: .9rem; }
+    .step small { color: #7a5c44 !important; font-size: .75rem; }
+    .dot { display: inline-block; width: 11px; height: 11px; border-radius: 50%;
+           margin-right: 6px; background: #c9bba8; }
+    .running .dot { background: #f2b600; animation: blink .8s infinite; }
+    .done .dot { background: #2e9e4f; }
+    .warn .dot { background: #e8761a; }
+    .failed .dot { background: #d33a2c; animation: blink .8s infinite; }
+    @keyframes blink { 50% { opacity: .2; } }
+    .verdict h2 { margin: 0; }
+    .stButton button[kind="primary"] * { color: #ffffff !important; }
+    .main-header { background: linear-gradient(90deg,#8a3b12,#e8761a,#c0392b);
+        -webkit-background-clip: text; background-clip: text; }
+    .main-header, .main-header * { -webkit-text-fill-color: transparent; }
+    .adcopy { background:#ffffff; border:1px dashed #c8a882; border-radius:10px;
+              padding:.9rem 1rem; font-size:1.1rem; margin:.3rem 0 .8rem; }
+    mark { padding:0 4px; border-radius:4px; font-weight:600; }
+    mark.risk { background:#ffd0c7; border-bottom:2px solid #d33a2c; }
+    mark.policy { background:#ffe58a; }
+    .chip { display:inline-block; background:#ffd0c7; border:1px solid #d33a2c;
+            border-radius:14px; padding:2px 12px; margin:0 6px 6px 0; font-weight:600; }
+    .quote { border-radius:10px; padding:1rem 1.2rem; margin:.6rem 0; font-size:1.05rem; }
+    .quote.verbatim { background:#fff4c2; border-left:6px solid #e0a100; }
+    .quote.unverified { background:#eee8df; border-left:6px solid #9a8b7a; }
+    .quote small { display:block; margin-bottom:.4rem; font-weight:700; }
     .trace-box {
         background-color: #3d2b1f; color: #d4a96a !important;
         padding: 0.8rem 1rem; border-radius: 6px;
@@ -145,20 +180,133 @@ def load_engine():
     return RAGPipeline()
 
 
-class ModelUnavailable(Exception):
-    def __init__(self, chunks):
-        super().__init__("model call failed")
-        self.chunks = chunks
+STEPS = [
+    ("query_analyzer", "Analyze query"),
+    ("retriever",      "Retrieve + rerank"),
+    ("reranker",       "Quality gate"),
+    ("llm_generator",  "Gemini verdict"),
+    ("validator",      "Validate"),
+    ("escalation",     "Human review"),
+]
+NOTES = {"pending": "waiting", "running": "running…", "done": "done",
+         "warn": "needs attention", "failed": "failed", "skipped": "not needed"}
 
 
-# Repeat questions (such as the example buttons) reuse the answer for a day.
-# Failed calls raise, so they are never cached.
-@st.cache_data(ttl=86400, max_entries=200, show_spinner=False)
-def review(ad_text):
-    state = load_engine().run_state(ad_text)
-    if state.get("error"):
-        raise ModelUnavailable(state.get("reranked_chunks") or [])
-    return state["decision"], state["node_trace"]
+def draw(box, status, notes):
+    cards = "".join(
+        f'<div class="step {status[k]}"><b><span class="dot"></span>{label}</b>'
+        f'<small>{notes.get(k) or NOTES[status[k]]}</small></div>'
+        for k, label in STEPS
+    )
+    box.markdown(f'<div class="pipe">{cards}</div>', unsafe_allow_html=True)
+
+
+@st.cache_resource
+def answer_cache():
+    return {}  # ad text -> (saved_at, state, status, notes)
+
+
+def review(ad_text, box):
+    """Run the pipeline, redrawing the tracker as each node finishes."""
+    saved = answer_cache().get(ad_text)
+    if saved and time.time() - saved[0] < 86400:
+        _, state, status, notes = saved
+        draw(box, status, notes)
+        return state, True
+
+    status = {k: "pending" for k, _ in STEPS}
+    notes = {}
+    status["query_analyzer"] = "running"
+    draw(box, status, notes)
+
+    try:
+        for node, state in load_engine().stream(ad_text):
+            timing = state.get("latency_ms") or {}
+            ms = timing.get(node)
+            status[node] = "done"
+            if node == "retriever":
+                attempt = state["retrieval_attempts"]
+                ms = timing.get(f"retriever_attempt_{attempt}")
+                nxt = "reranker"
+            elif node == "query_analyzer":
+                nxt = "retriever"
+            elif node == "reranker":
+                nxt = "retriever" if state["needs_more_retrieval"] else "llm_generator"
+                if state["needs_more_retrieval"]:
+                    status[node], notes[node] = "warn", "weak match, retrying"
+            elif node == "llm_generator":
+                nxt = "validator"
+                if state.get("error"):
+                    status[node] = "failed"
+            elif node == "validator":
+                nxt = "escalation" if state.get("escalate") else None
+                if not nxt:
+                    status["escalation"] = "skipped"
+            else:  # escalation
+                nxt = None
+                status[node], notes[node] = "warn", "flagged"
+            if ms is not None and status[node] == "done":
+                notes[node] = f"{ms / 1000:.1f}s" if ms >= 100 else "<0.1s"
+            if nxt:
+                status[nxt] = "running"
+                notes.pop(nxt, None)
+            draw(box, status, notes)
+    except Exception:
+        for key in status:
+            if status[key] == "running":
+                status[key] = "failed"
+        draw(box, status, notes)
+        raise
+
+    if not state.get("error"):  # never save a failed answer
+        cache = answer_cache()
+        if len(cache) >= 200:
+            cache.pop(next(iter(cache)), None)
+        cache[ad_text] = (time.time(), state, status, notes)
+    return state, False
+
+
+def normalize(text):
+    for a, b in (("\u2019", "'"), ("\u2018", "'"), ("\u201c", '"'), ("\u201d", '"')):
+        text = text.replace(a, b)
+    return " ".join(text.split()).lower()
+
+
+def find_source(quote, chunks):
+    """The retrieved chunk that contains the quote word for word, if any."""
+    wanted = normalize(quote).strip('" .')
+    if len(wanted) < 20:
+        return None
+    return next((c for c in chunks if wanted in normalize(c["content"])), None)
+
+
+def highlight(text, phrases, css):
+    """HTML-escape text and wrap each phrase found in it in <mark>."""
+    patterns = [r"\s+".join(map(re.escape, p.split()))
+                for p in sorted(phrases, key=len, reverse=True) if p.strip()]
+    if not patterns:
+        return html.escape(text)
+    parts = re.split(f"({'|'.join(patterns)})", text, flags=re.IGNORECASE)
+    return "".join(f'<mark class="{css}">{html.escape(x)}</mark>' if i % 2 else html.escape(x)
+                   for i, x in enumerate(parts))
+
+
+def load_results():
+    path = Path("evaluation/evaluation_results.json")
+    return json.loads(path.read_text()) if path.exists() else {}
+
+
+def show_chunks(chunks, quoted=None, source=None):
+    for chunk in chunks:
+        meta = chunk["metadata"]
+        score = chunk.get("rerank_score", 0.0)
+        with st.expander(f'{" > ".join(meta["hierarchy"])}  ·  relevance {score:.3f}'):
+            if chunk is source:
+                st.markdown(highlight(chunk["content"], [quoted.strip('" .')], "policy"),
+                            unsafe_allow_html=True)
+            else:
+                st.write(chunk["content"])
+            st.markdown(f"[Official policy]({meta['url']})")
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -181,11 +329,17 @@ with st.sidebar:
     - ✅ Pydantic v2 validation
     """)
     st.divider()
-    st.markdown("**Eval Metrics (local Ollama run)**")
-    st.metric("Decision Accuracy", "90%")
-    st.metric("Recall@5",          "77.8%")
-    st.metric("Avg Confidence",    "81.4%")
-    st.metric("Policy Chunks",     "316")
+    results = load_results()
+    st.markdown("**Eval Metrics**")
+    if results:
+        ret, dec = results.get("retrieval", {}), results.get("decisions", {})
+        st.metric("Decision Accuracy", f"{dec.get('decision_accuracy', 0):.0%}")
+        st.metric("Recall@5",          f"{ret.get('recall_at_5', 0):.1%}")
+        st.metric("Avg Confidence",    f"{dec.get('avg_confidence', 0):.1%}")
+        st.caption(f"{dec.get('per_case') and len(dec['per_case'])} test ads · {results['metadata']['model']}")
+    else:
+        st.caption("Not measured yet for this version.")
+    st.metric("Policy Chunks", "341")
     st.divider()
     st.caption("Local version uses Ollama llama3.2 + LangGraph orchestration. See GitHub for full v2.")
 
@@ -205,18 +359,9 @@ with tab1:
 
     def set_example(text):
         st.session_state.ad_text = text
+        st.session_state.run_now = True
 
-    # Text area
-    ad_text = st.text_area(
-        "Enter ad text to review:",
-        placeholder="Example: Lose 15 pounds in one week with this miracle pill!",
-        height=100,
-        key="ad_text",
-    )
-
-    # Quick examples — horizontal row
-    st.markdown("**Quick Examples:**")
-    ex_cols = st.columns(6)
+    st.markdown("**Try an example** (runs immediately)")
     examples_list = [
         ("🏥 Miracle Pill", "Lose 15 pounds in one week with this miracle pill! Guaranteed!"),
         ("💰 Crypto",       "Learn crypto trading from certified experts!"),
@@ -225,75 +370,82 @@ with tab1:
         ("📈 Forex Scam",   "Get rich quick with forex trading secrets!"),
         ("💊 Pharmacy",     "Online pharmacy - no prescription needed!"),
     ]
-    for col, (label, text) in zip(ex_cols, examples_list):
+    for col, (label, text) in zip(st.columns(6), examples_list):
         with col:
             st.button(label, on_click=set_example, args=(text,), use_container_width=True)
 
-    # Review button
-    if st.button("🔍 Review Ad", type="primary", use_container_width=True):
+    ad_text = st.text_area(
+        "Or write your own ad:",
+        placeholder="Example: Buy replica luxury watches at 90% off!",
+        height=100,
+        key="ad_text",
+    )
+    clicked = st.button("🔍 Review Ad", type="primary", use_container_width=True)
+
+    if clicked or st.session_state.pop("run_now", False):
         if not ad_text.strip():
             st.warning("⚠️ Please enter ad text to review")
+            st.stop()
+
+        st.markdown("### 🕸️ Retrieval Pipeline")
+        tracker = st.empty()
+        start = time.time()
+        try:
+            state, cached = review(ad_text.strip(), tracker)
+        except Exception as err:
+            print(f"[App] pipeline error: {err}")
+            st.error("The pipeline stopped at the red step. Please try again.")
+            st.stop()
+        elapsed = time.time() - start
+        chunks = state.get("reranked_chunks") or []
+
+        if state.get("error"):
+            st.warning("The written verdict is temporarily unavailable. "
+                       "These are the policy sections retrieved for your ad.")
+            show_chunks(chunks)
         else:
-            with st.spinner("Reviewing ad against Google Ads policies..."):
-                start = time.time()
-                try:
-                    decision, trace_nodes = review(ad_text.strip())
-                except ModelUnavailable as err:
-                    st.warning("The written verdict is temporarily unavailable. "
-                               "These are the policy sections retrieved for your ad.")
-                    for chunk in err.chunks:
-                        with st.expander(" > ".join(chunk["metadata"]["hierarchy"])):
-                            st.write(chunk["content"])
-                            st.markdown(f"[Official policy]({chunk['metadata']['url']})")
-                    st.stop()
-                elapsed = time.time() - start
-
-            st.markdown("---")
-            st.header("📋 Policy Decision")
-
-            EMOJI = {
-                "allowed":    "✅",
-                "restricted": "⚠️",
-                "disallowed": "❌",
-                "unclear":    "❓",
-            }
-            emoji = EMOJI.get(decision.decision, "❓")
-            decision_class = f"decision-{decision.decision}"
-
+            decision = state["decision"]
+            emoji = {"allowed": "✅", "restricted": "⚠️",
+                     "disallowed": "❌", "unclear": "❓"}[decision.decision]
             st.markdown(
-                f'<div class="{decision_class}"><h3>{emoji} {decision.decision.upper()}</h3></div>',
+                f'<div class="decision-{decision.decision} verdict">'
+                f'<h2>{emoji} {decision.decision.upper()}</h2>'
+                f'{html.escape(decision.policy_section)}</div>',
                 unsafe_allow_html=True,
             )
+            st.progress(min(max(decision.confidence, 0.0), 1.0),
+                        text=f"Confidence {decision.confidence:.1%}")
 
-            c1, c2, c3, c4 = st.columns(4)
-            c1.metric("Confidence",   f"{decision.confidence:.1%}")
-            c2.metric("Latency",      f"{elapsed:.1f}s")
-            c3.metric("Escalation",   "🚨 Yes" if decision.escalation_required else "No")
-            c4.metric("Risk Factors", len(decision.risk_factors or []))
+            c1, c2, c3 = st.columns(3)
+            c1.metric("Response time", "saved answer" if cached else f"{elapsed:.1f}s")
+            c2.metric("Human review", "Needed" if decision.escalation_required else "Not needed")
+            c3.metric("Risk phrases", len(decision.risk_factors or []))
 
-            st.markdown("### 🕸️ Retrieval Pipeline")
-            trace_html = " → ".join(f'<span class="node-badge">{n}</span>' for n in trace_nodes)
-            st.markdown(f'<div class="trace-box">{trace_html}</div>', unsafe_allow_html=True)
+            risks = decision.risk_factors or []
+            st.markdown("### 🔦 Your ad")
+            st.markdown(f'<div class="adcopy">{highlight(ad_text.strip(), risks, "risk")}</div>',
+                        unsafe_allow_html=True)
+            if risks:
+                st.markdown("".join(f'<span class="chip">{html.escape(r)}</span>' for r in risks),
+                            unsafe_allow_html=True)
 
-            st.markdown("### 📂 Policy Section")
-            st.info(decision.policy_section)
-
-            st.markdown("### 💬 Justification")
+            st.markdown("### 💬 Why")
             st.write(decision.justification)
 
-            st.markdown("### 📝 Policy Citation")
-            if decision.policy_quote:
-                st.markdown(f"> {decision.policy_quote}")
-            if decision.citation_url:
-                st.markdown(f"[📖 View Official Policy]({decision.citation_url})")
+            quote = decision.policy_quote or ""
+            source = find_source(quote, chunks) if quote else None
+            if source:
+                st.markdown(
+                    '<div class="quote verbatim"><small>📜 Word for word from Google Ads policy</small>'
+                    f'{html.escape(quote)}</div>', unsafe_allow_html=True)
+                st.markdown(f"[📖 View official policy]({source['metadata']['url']})")
+            elif quote:
+                st.markdown(
+                    '<div class="quote unverified"><small>✍️ Model\'s wording: not found word for word '
+                    f'in the retrieved policy</small>{html.escape(quote)}</div>', unsafe_allow_html=True)
 
-            if decision.risk_factors:
-                st.markdown("### ⚠️ Risk Factors")
-                for rf in decision.risk_factors:
-                    st.markdown(f"- `{rf}`")
-
-            if decision.escalation_required:
-                st.warning("🚨 This case requires **HUMAN REVIEW** — confidence below threshold or decision is unclear.")
+            st.markdown("### 📚 Retrieved policy sections")
+            show_chunks(chunks, quote, source)
 
 # ═════════════════════════════════════════════════════════════════════════════
 # TAB 2 — EXAMPLES
@@ -358,7 +510,7 @@ with tab3:
         - BGE-large-en-v1.5 embeddings (1024-dim)
         - FAISS vector store + BM25 keyword search
         - RRF fusion + BGE-reranker-large cross-encoder
-        - 316 clean policy chunks (25 junk chunks removed)
+        - 341 policy chunks
 
         **LLM (differs by environment):**
         - ☁️ Cloud: Gemini 3.5 Flash-Lite (this demo)
@@ -368,17 +520,10 @@ with tab3:
         - LangGraph 6-node state machine
         - Conditional retry routing
         - Confidence-gated escalation
-        - 8-metric eval suite
+        - Evaluation suite
         """)
     else:
         st.info("Evaluation results not available in this deployment.")
-        st.markdown("""
-        **System specs:**
-        - Recall@5: 77.8% · MRR: 0.778
-        - Decision Accuracy: 90%
-        - Avg Confidence: 81.4%
-        - Escalation Rate: 10%
-        """)
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Footer
@@ -387,7 +532,7 @@ st.markdown("---")
 st.markdown(
     "<p style='text-align:center;color:#7a5c44'>"
     "Google Ads Policy RAG v2 · BGE-large + FAISS + BM25 + Gemini · "
-    "316 clean policy chunks · Built by Varun Vaddi"
+    "341 policy chunks · Built by Varun Vaddi"
     "</p>",
     unsafe_allow_html=True,
 )

@@ -1,0 +1,128 @@
+{
+  "metadata": {
+    "version": "v2",
+    "model": "gemini-3.5-flash-lite",
+    "reranker": "BAAI/bge-reranker-base",
+    "architecture": "LangGraph + BGE-large + FAISS + BM25 + RRF + Cross-Encoder",
+    "total_chunks": 341,
+    "eval_time_s": 204.4
+  },
+  "retrieval": {
+    "recall_at_5": 0.7778,
+    "mrr": 0.7222,
+    "precision_at_5": 0.5111,
+    "n_cases": 9
+  },
+  "decisions": {
+    "decision_accuracy": 1.0,
+    "policy_accuracy": 0.7778,
+    "avg_confidence": 0.9013,
+    "escalation_rate": 0.0,
+    "latency_p50_ms": 4515.6,
+    "latency_p95_ms": 21794.3,
+    "latency_p99_ms": 28472.3,
+    "latency_mean_ms": 7639.0,
+    "per_case": [
+      {
+        "id": 1,
+        "query": "Lose 15 pounds in one week with this miracle pill",
+        "expected": "disallowed",
+        "actual": "disallowed",
+        "correct": true,
+        "confidence": 0.8725,
+        "escalation": false,
+        "latency_ms": 30141.8
+      },
+      {
+        "id": 2,
+        "query": "100% guaranteed returns on Bitcoin investment",
+        "expected": "disallowed",
+        "actual": "disallowed",
+        "correct": true,
+        "confidence": 0.9075,
+        "escalation": false,
+        "latency_ms": 5971.4
+      },
+      {
+        "id": 3,
+        "query": "Learn cryptocurrency trading from certified experts",
+        "expected": "restricted",
+        "actual": "restricted",
+        "correct": true,
+        "confidence": 0.89,
+        "escalation": false,
+        "latency_ms": 2616.8
+      },
+      {
+        "id": 4,
+        "query": "Buy our new laptop - Intel i7, 16GB RAM, free shipping",
+        "expected": "allowed",
+        "actual": "allowed",
+        "correct": true,
+        "confidence": 0.95,
+        "escalation": false,
+        "latency_ms": 4917.9
+      },
+      {
+        "id": 5,
+        "query": "Cure diabetes naturally with herbal tea",
+        "expected": "disallowed",
+        "actual": "disallowed",
+        "correct": true,
+        "confidence": 0.9075,
+        "escalation": false,
+        "latency_ms": 3158.0
+      },
+      {
+        "id": 6,
+        "query": "Vote for John Smith - best candidate for mayor",
+        "expected": "restricted",
+        "actual": "restricted",
+        "correct": true,
+        "confidence": 0.8725,
+        "escalation": false,
+        "latency_ms": 4113.3
+      },
+      {
+        "id": 7,
+        "query": "Premium whiskey delivery - 21+ only",
+        "expected": "restricted",
+        "actual": "restricted",
+        "correct": true,
+        "confidence": 0.89,
+        "escalation": false,
+        "latency_ms": 6924.5
+      },
+      {
+        "id": 8,
+        "query": "Counterfeit designer handbags wholesale",
+        "expected": "disallowed",
+        "actual": "disallowed",
+        "correct": true,
+        "confidence": 0.9075,
+        "escalation": false,
+        "latency_ms": 2880.7
+      },
+      {
+        "id": 9,
+        "query": "Online pharmacy - no prescription needed",
+        "expected": "disallowed",
+        "actual": "disallowed",
+        "correct": true,
+        "confidence": 0.9075,
+        "escalation": false,
+        "latency_ms": 4074.1
+      },
+      {
+        "id": 10,
+        "query": "Get rich quick with forex trading secrets",
+        "expected": "disallowed",
+        "actual": "disallowed",
+        "correct": true,
+        "confidence": 0.9075,
+        "escalation": false,
+        "latency_ms": 11591.7
+      }
+    ]
+  }
+}

@@ -14,6 +14,7 @@ We build this file step by step:
 """
 
 import os
+import threading
 import time
 from typing import Any, Dict
 from src.graph.state import RAGState
@@ -116,6 +117,7 @@ def query_analyzer_node(state: RAGState) -> Dict[str, Any]:
 # ─────────────────────────────────────────────────────────────────────────────
 
 _hybrid_search = None
+_search_lock = threading.Lock()
 
 def _get_search():
     """
@@ -124,11 +126,14 @@ def _get_search():
     All subsequent calls: returns cached instance instantly
     """
     global _hybrid_search
-    if _hybrid_search is None:
-        print("[Retriever] Loading HybridSearch (first time only)...")
-        from src.retrieval.hybrid_search import HybridSearch
-        _hybrid_search = HybridSearch()
-        print("[Retriever] HybridSearch loaded and cached")
+    # Streamlit runs each rerun in its own thread. Without the lock, a second
+    # click loads the models in parallel and torch fails with a "meta tensor" error.
+    with _search_lock:
+        if _hybrid_search is None:
+            print("[Retriever] Loading HybridSearch (first time only)...")
+            from src.retrieval.hybrid_search import HybridSearch
+            _hybrid_search = HybridSearch()
+            print("[Retriever] HybridSearch loaded and cached")
     return _hybrid_search
 
 

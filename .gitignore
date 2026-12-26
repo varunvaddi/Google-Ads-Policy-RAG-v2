@@ -19,5 +19,4 @@ __pycache__/
 .env
 
 # Evaluation outputs (generated, not source)
-evaluation/evaluation_results.json
 evaluation/eval_dataset.json

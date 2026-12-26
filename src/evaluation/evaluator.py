@@ -14,11 +14,14 @@ Usage:
   python run_evaluation.py --ragas-samples 20
 """
 
+import argparse
 import json
+import os
 import time
 import numpy as np
 from pathlib import Path
 from typing import List, Dict, Any
+from dotenv import load_dotenv
 
 from src.graph.pipeline import RAGPipeline
 from src.retrieval.hybrid_search import HybridSearch
@@ -204,9 +207,14 @@ class FullEvaluator:
         for case in DECISION_TEST_CASES:
             print(f"\n  [{case['id']:02d}] {case['query'][:60]}")
 
+            time.sleep(float(os.getenv("EVAL_PAUSE_S", "0")))
             t0 = time.time()
-            decision = self.pipeline.run(case["query"])
+            state = self.pipeline.run_state(case["query"])
             elapsed_ms = round((time.time() - t0) * 1000, 1)
+            if state.get("error"):
+                # a rate limit must not be scored as a wrong answer
+                raise RuntimeError(f"Model call failed, nothing saved: {state['error']}")
+            decision = state["decision"]
             latencies.append(elapsed_ms)
 
             decision_correct = decision.decision == case["expected_decision"]
@@ -414,9 +422,11 @@ class FullEvaluator:
         all_results = {
             "metadata": {
                 "version":      "v2",
-                "model":        "llama3.2 (Ollama — local)",
+                "model":        (os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+                                  if os.getenv("LLM_PROVIDER") == "gemini" else "llama3.2 (Ollama)"),
+                "reranker":     os.getenv("RERANKER_MODEL", "BAAI/bge-reranker-large"),
                 "architecture": "LangGraph + BGE-large + FAISS + BM25 + RRF + Cross-Encoder",
-                "total_chunks": 316,
+                "total_chunks": 341,
             }
         }
 
@@ -466,11 +476,13 @@ class FullEvaluator:
 
 
 def main():
-    evaluator = FullEvaluator()
-    # Skip RAGAS first run — just verify retrieval + decisions work
-    # Then rerun with run_ragas=True for full metrics
-    #evaluator.run_full_evaluation(run_ragas=False)
-    evaluator.run_full_evaluation(run_ragas=True, ragas_samples=20)
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--skip-ragas", action="store_true",
+                        help="skip the judge metrics (they need Ollama)")
+    args = parser.parse_args()
+    load_dotenv()
+    FullEvaluator().run_full_evaluation(run_ragas=not args.skip_ragas, ragas_samples=20)
+
 
 if __name__ == "__main__":
     main()

@@ -36,6 +36,7 @@ GRAPH TOPOLOGY:
             └────────────┘        └─────┘
 """
 
+import os
 import time
 from langgraph.graph import StateGraph, END
 
@@ -116,7 +117,7 @@ class RAGPipeline:
 
     def __init__(self):
         print("🚀 Building LangGraph RAG pipeline...")
-        print("   LLM: Ollama llama3.2 (local, free, unlimited)")
+        print(f"   LLM provider: {os.getenv('LLM_PROVIDER', 'ollama')}")
         print("   Retrieval: BGE-large + FAISS + BM25 + RRF + Cross-Encoder")
         print("   Orchestration: LangGraph state machine")
         self.graph = build_graph()
@@ -144,6 +145,14 @@ class RAGPipeline:
     def run_state(self, query: str) -> RAGState:
         """Like run(), but returns the full state (chunks, trace, error)."""
         return self.graph.invoke(self._make_initial_state(query))
+
+    def stream(self, query: str):
+        """Yield (node_name, state) each time a node finishes."""
+        state = self._make_initial_state(query)
+        for step in self.graph.stream(dict(state), stream_mode="updates"):
+            for node, update in step.items():
+                state.update(update or {})
+                yield node, state
 
     def run(self, query: str) -> PolicyDecision:
         """
