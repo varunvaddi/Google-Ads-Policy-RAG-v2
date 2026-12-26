@@ -1,15 +1,18 @@
 """
-Step 10 — Test validator_node
-Key thing to watch: crypto should get overridden from ALLOWED → RESTRICTED
+Step 9 — Test llm_generator_node
+Runs the first 3 nodes + LLM generation end to end
+No graph yet — just chaining nodes manually
 """
+
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from src.graph.nodes import (
     query_analyzer_node,
     retriever_node,
     reranker_node,
     llm_generator_node,
-    validator_node,
-    should_escalate,
 )
 
 def make_state(query):
@@ -42,17 +45,19 @@ for query in test_queries:
     print(f"{'='*65}")
 
     state = make_state(query)
+
+    # Chain all nodes manually — same order the graph will use
     state.update(query_analyzer_node(state))
     state.update(retriever_node(state))
     state.update(reranker_node(state))
     state.update(llm_generator_node(state))
-    state.update(validator_node(state))
 
     decision = state["decision"]
-    next_node = should_escalate(state)
-
     print(f"\n{'─'*65}")
-    print(f"FINAL Decision:   {decision.decision.upper()}")
-    print(f"FINAL Confidence: {decision.confidence:.1%}")
-    print(f"Escalate:         {state['escalate']} → next: '{next_node}'")
-    print(f"Trace:            {state['node_trace']}")
+    print(f"Decision:      {decision.decision.upper()}")
+    print(f"Confidence:    {decision.confidence:.1%}")
+    print(f"Policy:        {decision.policy_section}")
+    print(f"Justification: {decision.justification[:120]}")
+    print(f"Escalation:    {decision.escalation_required}")
+    print(f"Trace:         {state['node_trace']}")
+    print(f"Latency:       {state['latency_ms']}")

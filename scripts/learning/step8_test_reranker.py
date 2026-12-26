@@ -3,6 +3,10 @@ Step 8 — Test reranker_node
 Shows routing decision based on score quality
 """
 
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
 from src.graph.nodes import query_analyzer_node, retriever_node, reranker_node, should_retrieve_more
 
 def make_state(query):

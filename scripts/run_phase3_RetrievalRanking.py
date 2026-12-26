@@ -16,7 +16,7 @@ from pathlib import Path
 import time
 
 # Add src to path
-sys.path.insert(0, str(Path(__file__).parent / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from src.retrieval.bm25_search import BM25Search
 from src.retrieval.hybrid_search import HybridSearch

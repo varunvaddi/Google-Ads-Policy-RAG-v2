@@ -3,6 +3,10 @@ Step 6 — Test query_analyzer_node in isolation
 We don't need the full graph to test a node — just call it like a function
 """
 
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
 from src.graph.nodes import query_analyzer_node
 
 # Manually build a minimal state to pass in

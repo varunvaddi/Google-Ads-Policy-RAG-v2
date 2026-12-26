@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 
 # Add src to path
-sys.path.insert(0, str(Path(__file__).parent / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from src.retrieval.generate_embeddings import EmbeddingGenerator
 from src.retrieval.build_vector_store import VectorStore

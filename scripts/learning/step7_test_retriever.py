@@ -4,6 +4,10 @@ This will actually load your BGE model + FAISS + BM25
 and run real retrieval on your 341 chunks
 """
 
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
 from src.graph.nodes import query_analyzer_node, retriever_node
 
 # Base state template — reuse for all tests
