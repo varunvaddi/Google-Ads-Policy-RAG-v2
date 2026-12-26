@@ -2,6 +2,10 @@
 
 Reviews ad copy against Google Ads policies and returns a verdict (allowed, restricted, disallowed or unclear) with the policy sections behind it.
 
+**[Try the live app](https://ads-policy-rag-v2.streamlit.app/)** (the first load can take a few minutes)
+
+[![Screenshot of the ad review app](docs/app.png)](https://ads-policy-rag-v2.streamlit.app/)
+
 ## Features
 - Model-based query routing: Gemini names the likely policy sections before the search
 - Hybrid retrieval: BGE-large embeddings + FAISS and BM25, merged with reciprocal rank fusion
