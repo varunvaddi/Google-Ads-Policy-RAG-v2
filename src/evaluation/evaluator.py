@@ -167,6 +167,7 @@ def evaluate(pipeline, judge, ads):
 def main():
     load_dotenv()
     os.environ["LLM_PROVIDER"] = "gemini"
+    os.environ.setdefault("QUERY_ROUTER", "1")
     ads = json.loads(TEST_ADS.read_text())
     start = time.time()
     rows = evaluate(RAGPipeline(), make_judge(), ads)
@@ -175,6 +176,7 @@ def main():
             "model": os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite"),
             "reranker": os.getenv("RERANKER_MODEL", "BAAI/bge-reranker-large"),
             "total_chunks": 341,
+            "query_router": os.getenv("QUERY_ROUTER") == "1",
             "n_ads": len(rows),
             "eval_time_s": round(time.time() - start, 1),
         },

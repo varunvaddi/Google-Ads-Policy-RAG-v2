@@ -91,6 +91,16 @@ def query_analyzer_node(state: RAGState) -> Dict[str, Any]:
     elif any(w in query_lower for w in ["forex", "rich quick", "trading secrets"]):
         expanded_query += " unreliable claims misrepresentation improbable results prohibited"
 
+    # ── Model-based routing (replaces the keyword expansion when enabled) ──
+    routed = []
+    if os.getenv("QUERY_ROUTER") == "1":
+        try:
+            from src.retrieval.router import route
+            routed, description = route(query)
+            expanded_query = f"{query} {description} {' '.join(routed)}"
+        except Exception as e:
+            print(f"[QueryAnalyzer] routing failed, using keywords: {e}")
+
     was_expanded = expanded_query != query
 
     # ── Observability: timing + trace ─────────────────────────────────────
@@ -108,6 +118,7 @@ def query_analyzer_node(state: RAGState) -> Dict[str, Any]:
     return {
         "query_type": query_type,
         "expanded_query": expanded_query,
+        "routed_sections": routed,
         "latency_ms": latency,
         "node_trace": trace,
     }
@@ -173,6 +184,17 @@ def retriever_node(state: RAGState) -> Dict[str, Any]:
 
     chunks = search.search(query, top_k=top_k)
 
+    # make sure every routed section is in front of the model
+    routed = state.get("routed_sections") or []
+    if routed:
+        from src.retrieval.router import sections_index
+        pinned = [dict(sections_index()[name]) for name in routed]
+        scores = search.reranker.predict([[query, c["content"]] for c in pinned])
+        for chunk, score in zip(pinned, scores):
+            chunk["rerank_score"] = float(score)
+        seen = {c["content"] for c in pinned}
+        chunks = (pinned + [c for c in chunks if c["content"] not in seen])[:top_k]
+
     print(f"[Retriever] got {len(chunks)} chunks")
     if chunks:
         top_score = chunks[0].get("rerank_score", chunks[0].get("score", 0))
@@ -228,7 +250,7 @@ def reranker_node(state: RAGState) -> Dict[str, Any]:
         for chunk in chunks
     ]
 
-    top_score = scores[0] if scores else 0.0
+    top_score = max(scores) if scores else 0.0
 
     print(f"\n[Reranker] {len(chunks)} chunks | top_score={top_score:.4f} | attempts={attempts}")
 

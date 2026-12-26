@@ -45,6 +45,7 @@ try:
 except (KeyError, FileNotFoundError):
     pass  # local run: the key comes from .env
 os.environ["LLM_PROVIDER"] = "gemini"
+os.environ.setdefault("QUERY_ROUTER", "1")
 
 from src.graph.pipeline import RAGPipeline
 from src.generation.quotes import find_source

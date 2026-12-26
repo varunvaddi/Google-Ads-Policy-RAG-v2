@@ -37,6 +37,9 @@ class RAGState(TypedDict):
     # it stores the expanded version here.
     # Example: "bitcoin investment" → "bitcoin investment cryptocurrency financial services"
 
+    routed_sections: Optional[List[str]]
+    # Policy sections the model picked for this ad (QUERY_ROUTER=1).
+
     # ── Retrieval ──────────────────────────────────────────────────────
     retrieved_chunks: Optional[List[Dict[str, Any]]]
     # Raw output from HybridSearch.search()

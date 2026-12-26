@@ -129,6 +129,7 @@ class RAGPipeline:
             "query": query,
             "query_type": None,
             "expanded_query": None,
+            "routed_sections": None,
             "retrieved_chunks": None,
             "reranked_chunks": None,
             "retrieval_attempts": 0,
